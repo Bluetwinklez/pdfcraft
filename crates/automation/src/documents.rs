@@ -213,12 +213,29 @@ impl Automation {
             None => (requested, None),
         };
         let path = self.resolve(requested, false)?;
-        let bytes = read_input(&path)?;
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let id = self.session.open(name, Some(path.to_string_lossy().into_owned()), Arc::new(bytes), a.opt_str("password")?).map_err(failed)?;
-        let errors = self.session.take_js_errors(id);
+        let password = a.opt_str("password")?;
+        let absolute = std::path::absolute(&path).ok();
+        let dirty = self.session.docs().iter().find(|doc| {
+            doc.dirty
+                && doc.path.as_deref().is_some_and(|open_path| {
+                    Path::new(open_path) == path
+                        || absolute.as_ref().is_some_and(|path| std::path::absolute(open_path).as_ref().is_ok_and(|open| open == path))
+                })
+        });
+        let already_open = dirty.is_some();
+        let (id, errors) = if let Some(doc) = dirty {
+            (doc.id, Vec::new())
+        } else {
+            let bytes = read_input(&path)?;
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let id = self.session.open(name, Some(path.to_string_lossy().into_owned()), Arc::new(bytes), password).map_err(failed)?;
+            (id, self.session.take_js_errors(id))
+        };
         let doc = self.session.get(id).ok_or_else(|| failed("the document vanished"))?;
         let mut value = summary(doc);
+        if already_open {
+            value["alreadyOpen"] = json!(true);
+        }
         if let Some(destination) = destination {
             let (applied, destination, warning) = crate::links::destination_report(doc, destination);
             value["destination_applied"] = json!(applied);

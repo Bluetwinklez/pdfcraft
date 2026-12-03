@@ -42,6 +42,23 @@ fn fixture(n: usize) -> Vec<u8> {
 /// `Load Flow` (page 3) in the /Names /Dests tree.
 const NAMED_DESTS: &str = "/Dests << /chapter [6 0 R /Fit] >> /Names << /Dests << /Names [(Load Flow) [8 0 R /XYZ 0 300 0]] >> >>";
 
+#[test]
+fn opening_a_dirty_document_again_keeps_its_unsaved_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("work.pdf"), fixture(2)).unwrap();
+    let mut automation = Automation::new().with_root(dir.path()).unwrap();
+    let opened = ok(&mut automation, "doc_open", json!({"path": "work.pdf"}));
+    let doc = opened["doc"].clone();
+    ok(&mut automation, "page_rotate", json!({"doc": doc, "pages": [1], "degrees": 90}));
+
+    let reopened = ok(&mut automation, "doc_open", json!({"path": "./work.pdf"}));
+    assert_eq!(reopened["doc"], doc);
+    assert_eq!(reopened["alreadyOpen"], true);
+    assert_eq!(reopened["dirty"], true);
+    let listed = ok(&mut automation, "doc_list", json!({}));
+    assert_eq!(listed["documents"].as_array().unwrap().len(), 1);
+}
+
 /// [`fixture`] with `catalog` added to the catalog dictionary. Page `i` (0-based) is object `4 + 2i`.
 fn fixture_with(n: usize, catalog: &str) -> Vec<u8> {
     let mut objs: Vec<Vec<u8>> = vec![format!("<< /Type /Catalog /Pages 2 0 R {catalog} >>").into_bytes()];
