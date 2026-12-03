@@ -216,7 +216,9 @@ impl Automation {
         let password = a.opt_str("password")?;
         let absolute = std::path::absolute(&path).ok();
         let dirty = self.session.docs().iter().find(|doc| {
-            doc.dirty
+            // An explicit password requests a fresh open and must still be checked.
+            password.is_none()
+                && doc.dirty
                 && doc.path.as_deref().is_some_and(|open_path| {
                     Path::new(open_path) == path
                         || absolute.as_ref().is_some_and(|path| std::path::absolute(open_path).as_ref().is_ok_and(|open| open == path))
