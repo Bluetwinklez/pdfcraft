@@ -11,6 +11,10 @@ use std::sync::Arc;
 use crate::EditError;
 use crate::text::{ContentStream, content_streams, joined};
 
+fn image_dimension(doc: &Document, dict: &Dict, key: &[u8]) -> u32 {
+    dict.get(key).and_then(|value| doc.resolve(value).as_int()).unwrap_or_default().clamp(0, i64::from(u32::MAX)) as u32
+}
+
 /// The identity of a soft mask (`/SMask`) in the PDF graphics state.
 #[derive(Clone, Debug)]
 pub(crate) struct MaskIdentity {
@@ -1161,8 +1165,8 @@ pub fn page_images(doc: &Document, page: usize) -> Result<Vec<PageImage>, EditEr
                 name: String::from_utf8_lossy(name).into_owned(),
                 object: resource.as_ref(),
                 is_form,
-                width: if is_form { 0 } else { s.dict.int(b"Width").unwrap_or(0).clamp(0, u32::MAX as i64) as u32 },
-                height: if is_form { 0 } else { s.dict.int(b"Height").unwrap_or(0).clamp(0, u32::MAX as i64) as u32 },
+                width: if is_form { 0 } else { image_dimension(doc, &s.dict, b"Width") },
+                height: if is_form { 0 } else { image_dimension(doc, &s.dict, b"Height") },
                 stream: pieces.piece_of(op.span.start),
                 op: i,
                 draw_matrix: ctm.0,
@@ -1237,8 +1241,8 @@ pub fn reading_images(doc: &Document, page: usize) -> Result<Vec<PageImage>, Edi
                     name: String::from_utf8_lossy(name).into_owned(),
                     object: Some(r),
                     is_form: false,
-                    width: s.dict.int(b"Width").unwrap_or(0).max(0) as u32,
-                    height: s.dict.int(b"Height").unwrap_or(0).max(0) as u32,
+                    width: image_dimension(doc, &s.dict, b"Width"),
+                    height: image_dimension(doc, &s.dict, b"Height"),
                     stream: stream(op),
                     op: i,
                     draw_matrix: ctm.0,

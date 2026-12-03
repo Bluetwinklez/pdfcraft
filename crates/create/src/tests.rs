@@ -1243,6 +1243,24 @@ fn assert_decode_pixels(dict: Dict, samples: Vec<u8>, expected: &[u8]) {
     assert_eq!(exported_png_pixels(&bytes), expected);
 }
 
+#[test]
+fn images_with_indirect_dimensions_are_exported() {
+    let mut doc = from_images(&[("flat.png".into(), png_bytes(false))]).unwrap();
+    with_image(&mut doc, |doc| {
+        let mut image = image_dict(2, 1, "DeviceRGB", 8);
+        image.set(b"Width".to_vec(), Object::Ref(doc.add(Object::Int(2))));
+        image.set(b"Height".to_vec(), Object::Ref(doc.add(Object::Int(1))));
+        Stream::from_raw(image, vec![255, 0, 0, 0, 255, 0])
+    });
+
+    let out = extract_images(&reopen(&doc), &[0], 1);
+    assert!(out.skipped.is_empty(), "{:?}", out.skipped);
+    assert_eq!(out.images.len(), 1);
+    let image = &out.images[0];
+    assert_eq!((image.width, image.height), (2, 1));
+    assert_eq!(exported_png_pixels(&image.data), [255, 0, 0, 0, 255, 0]);
+}
+
 fn decode_array(values: &[f64]) -> Object {
     Object::Array(values.iter().copied().map(Object::Real).collect())
 }
