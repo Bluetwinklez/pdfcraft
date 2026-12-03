@@ -2219,6 +2219,21 @@ fn a_richtext_only_field_in_xfdf_leaves_the_field_alone() {
     assert_eq!(values(&dst), vec![("Name".to_string(), vec!["Ada".to_string()])], "{report:?}");
 }
 
+#[test]
+fn exports_the_resolved_open_state_of_a_popup() {
+    let data = br#"<xfdf xmlns="http://ns.adobe.com/xfdf/"><annots><text page="0" name="note" rect="10,10,30,30"><contents>Pilot note</contents><popup page="0" rect="40,10,140,60" open="yes"/></text></annots></xfdf>"#;
+    let mut doc = blank();
+    import(&mut doc, data).unwrap();
+    let note = find_by_name(&doc, "note").unwrap();
+    let popup = doc.get(note).as_dict().and_then(|d| d.reference(b"Popup")).unwrap();
+    for (state, value) in [(true, "yes"), (false, "no")] {
+        let flag = doc.add(Object::Bool(state));
+        doc.update_dict(popup, |d| d.set(b"Open".to_vec(), Object::Ref(flag))).unwrap();
+        let result = export_xfdf(&doc, true, false, "pilot.pdf");
+        assert!(result.contains(&format!("open=\"{value}\"")), "{result}");
+    }
+}
+
 /// An FDF comment's pop-up is an annotation of its own (`/Popup` → a `/Subtype /Popup` object
 /// with `/Parent`). The import copied the pop-up's dictionary into the comment as a direct value,
 /// which ISO 32000-2 Table 172 says shall be an indirect reference to an annotation on the page.
