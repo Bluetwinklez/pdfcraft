@@ -67,7 +67,7 @@ pub(crate) fn extract_images_within(doc: &Document, pages: &[usize], min_side: u
             }
             let obj = doc.get(r);
             let Object::Stream(s) = &*obj else { continue };
-            let (w, h) = (s.dict.int(b"Width").unwrap_or(0), s.dict.int(b"Height").unwrap_or(0));
+            let (w, h) = image_size(doc, s).unwrap_or_default();
             if w <= 0 || h <= 0 || (w.min(h) as u64) < min_side as u64 {
                 continue;
             }
@@ -162,7 +162,7 @@ fn image(doc: &Document, s: &Stream, budget: &mut ImageBudget) -> Result<(&'stat
         std::borrow::Cow::Borrowed(s.raw.as_ref())
     };
     let as_is = || Ok(("jpg", jpeg_data.to_vec()));
-    let (w, h) = (s.dict.int(b"Width").unwrap_or(0), s.dict.int(b"Height").unwrap_or(0));
+    let (w, h) = image_size(doc, s).unwrap_or_default();
     let Some((w, h)) = size(w, h) else {
         return match () {
             _ if jpeg => as_is(),
@@ -299,6 +299,11 @@ fn decode(doc: &Document, s: &Stream, n: usize) -> Option<Vec<[f64; 2]>> {
 }
 
 /// Width and height as sizes, when both are positive and the image is at most `MAX_PIXELS`.
+fn image_size(doc: &Document, stream: &Stream) -> Option<(i64, i64)> {
+    let dimension = |key: &[u8]| doc.resolve(stream.dict.get(key)?).as_int();
+    Some((dimension(b"Width")?, dimension(b"Height")?))
+}
+
 fn size(w: i64, h: i64) -> Option<(usize, usize)> {
     let (w, h) = (usize::try_from(w).ok()?, usize::try_from(h).ok()?);
     let pixels = (w as u64).checked_mul(h as u64)?;
@@ -642,7 +647,8 @@ fn stencil_mask(doc: &Document, s: &Stream, w: usize, h: usize, budget: &mut Ima
 /// A one-component mask image as 8-bit values (its `/Decode` interval applied), scaled to
 /// `w` × `h`. `None` when it can't be decoded (JPEG 2000 masks).
 fn gray_plane(doc: &Document, m: &Stream, w: usize, h: usize, budget: &mut ImageBudget) -> Option<Vec<u8>> {
-    let (mw, mh) = size(m.dict.int(b"Width")?, m.dict.int(b"Height")?)?;
+    let (mw, mh) = image_size(doc, m)?;
+    let (mw, mh) = size(mw, mh)?;
     let stencil = m.dict.get(b"ImageMask").is_some_and(|v| matches!(&*doc.resolve(v), Object::Bool(true)));
     let f = filters(m);
     let mut px = match f.last().map(Vec::as_slice) {

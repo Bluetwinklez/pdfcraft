@@ -42,6 +42,23 @@ fn fixture(n: usize) -> Vec<u8> {
 /// `Load Flow` (page 3) in the /Names /Dests tree.
 const NAMED_DESTS: &str = "/Dests << /chapter [6 0 R /Fit] >> /Names << /Dests << /Names [(Load Flow) [8 0 R /XYZ 0 300 0]] >> >>";
 
+#[test]
+fn opening_a_dirty_document_again_keeps_its_unsaved_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("work.pdf"), fixture(2)).unwrap();
+    let mut automation = Automation::new().with_root(dir.path()).unwrap();
+    let opened = ok(&mut automation, "doc_open", json!({"path": "work.pdf"}));
+    let doc = opened["doc"].clone();
+    ok(&mut automation, "page_rotate", json!({"doc": doc, "pages": [1], "degrees": 90}));
+
+    let reopened = ok(&mut automation, "doc_open", json!({"path": "./work.pdf"}));
+    assert_eq!(reopened["doc"], doc);
+    assert_eq!(reopened["alreadyOpen"], true);
+    assert_eq!(reopened["dirty"], true);
+    let listed = ok(&mut automation, "doc_list", json!({}));
+    assert_eq!(listed["documents"].as_array().unwrap().len(), 1);
+}
+
 /// [`fixture`] with `catalog` added to the catalog dictionary. Page `i` (0-based) is object `4 + 2i`.
 fn fixture_with(n: usize, catalog: &str) -> Vec<u8> {
     let mut objs: Vec<Vec<u8>> = vec![format!("<< /Type /Catalog /Pages 2 0 R {catalog} >>").into_bytes()];
@@ -8797,6 +8814,7 @@ fn signing_an_xfa_box_runs_its_signing_scripts_through_tools() {
     assert_eq!(scripts["alerts"], json!([{ "message": "Signing notice", "title": null, "icon": "error", "buttons": "ok" }]), "{r}");
     assert_eq!(scripts["unsaved_changes"], json!(true), "the postSign change isn't in the signed file: {r}");
     // The signed file holds what the preSign script did, not what the postSign one did.
+    let mut a = auto(&dir);
     let signed = ok(&mut a, "doc_open", json!({ "path": "signed.pdf" }))["doc"].as_u64().unwrap();
     let values = ok(&mut a, "form_fields", json!({ "doc": signed }));
     let value = |n: &str| {
@@ -15314,7 +15332,9 @@ fn bookmarks_export_import_and_copy_between_documents() {
     assert_eq!(ok(&mut a, "bookmark_list", json!({ "doc": dst }))["bookmarks"], json!([]));
 
     // Into a document with every page, the tree is unchanged, wherever it is copied from.
-    let same = ok(&mut a, "doc_open", json!({ "path": "a.pdf" }))["doc"].as_u64().unwrap();
+    std::fs::copy(dir.join("a.pdf"), dir.join("copy.pdf")).unwrap();
+    let same = ok(&mut a, "doc_open", json!({ "path": "copy.pdf" }))["doc"].as_u64().unwrap();
+    assert_ne!(same, src);
     ok(&mut a, "bookmark_add", json!({ "doc": same, "title": "Old", "page": 1 }));
     let copied = ok(&mut a, "bookmark_copy", json!({ "doc": same, "from": src, "replace": true }));
     assert_eq!(copied["unmapped"], json!([]));
